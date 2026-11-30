@@ -1,5 +1,6 @@
 package com.yms.yms.domain.user.service;
 
+import com.yms.common.exception.BusinessException;
 import com.yms.yms.domain.user.entity.User;
 import com.yms.yms.domain.user.repository.UserRepository;
 import com.yms.yms.infrastructure.security.JwtService;
@@ -10,8 +11,10 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -23,15 +26,18 @@ public class AuthService {
     private final JwtService jwtService;
     private final UserRepository userRepository;
     private final TokenRepository tokenRepository;
+    private final PasswordEncoder passwordEncoder;
 
     public AuthService(AuthenticationManager authenticationManager,
                        JwtService jwtService,
                        UserRepository userRepository,
-                       TokenRepository tokenRepository) {
+                       TokenRepository tokenRepository,
+                       PasswordEncoder passwordEncoder) {
         this.authenticationManager = authenticationManager;
         this.jwtService = jwtService;
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -87,6 +93,22 @@ public class AuthService {
         if (refreshToken != null) {
             tokenRepository.revoke(refreshToken);
         }
+    }
+
+    @Transactional
+    public void changePassword(String username, String currentPassword, String newPassword) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new BusinessException("Current password is incorrect", HttpStatus.UNAUTHORIZED);
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new BusinessException("New password must be different from the current password",
+                    HttpStatus.BAD_REQUEST);
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+        tokenRepository.revokeAllForUser(user.getId());
     }
 
     public record LoginResult(String accessToken, String refreshToken, User user) {

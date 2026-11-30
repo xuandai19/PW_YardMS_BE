@@ -21,12 +21,9 @@ public class JwtService {
         this.properties = properties;
         byte[] secretBytes = properties.jwtSecret().getBytes(StandardCharsets.UTF_8);
         if (secretBytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(secretBytes, 0, padded, 0, secretBytes.length);
-            this.key = Keys.hmacShaKeyFor(padded);
-        } else {
-            this.key = Keys.hmacShaKeyFor(secretBytes);
+            throw new IllegalArgumentException("JWT secret must contain at least 32 bytes");
         }
+        this.key = Keys.hmacShaKeyFor(secretBytes);
     }
 
     public String generateToken(String username) {

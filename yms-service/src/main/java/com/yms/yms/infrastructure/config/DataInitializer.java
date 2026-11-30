@@ -7,6 +7,7 @@ import com.yms.yms.domain.user.repository.UserRepository;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Set;
@@ -15,13 +16,21 @@ import java.util.Set;
 public class DataInitializer {
 
     /**
-     * Ensures an admin user exists after Flyway seed.
-     * Default password: Admin@123 (override via env in production).
+     * Creates the bootstrap admin only when an environment-provided password is present.
+     * This prevents a default production credential from being materialized.
      */
     @Bean
-    ApplicationRunner ensureAdminUser(UserRepository users, RoleRepository roles, PasswordEncoder encoder) {
+    ApplicationRunner ensureAdminUser(
+            UserRepository users,
+            RoleRepository roles,
+            PasswordEncoder encoder,
+            Environment environment) {
         return args -> {
             if (users.findByUsername("admin").isPresent()) {
+                return;
+            }
+            String bootstrapPassword = environment.getProperty("YMS_BOOTSTRAP_ADMIN_PASSWORD");
+            if (bootstrapPassword == null || bootstrapPassword.isBlank()) {
                 return;
             }
             Role adminRole = roles.findByCode("ADMIN").orElse(null);
@@ -30,7 +39,7 @@ public class DataInitializer {
             }
             User user = new User();
             user.setUsername("admin");
-            user.setPasswordHash(encoder.encode("Admin@123"));
+            user.setPasswordHash(encoder.encode(bootstrapPassword));
             user.setEnabled(true);
             user.setRoles(Set.of(adminRole));
             users.save(user);

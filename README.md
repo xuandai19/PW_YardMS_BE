@@ -12,7 +12,6 @@ This is the backend service for the Yard Management System (YMS). It provides th
 - **Business Rules Engine**: Drools (daily interest calculation)
 - **Task Scheduling**: Quartz Scheduler (daily report generation & email distribution)
 - **Primary Database**: PostgreSQL 16 (with optional TimescaleDB & PostGIS extensions)
-- **Caching & Locks**: Redis 7
 - **Messaging & Event Streaming**: Apache Kafka (KRaft), EMQX MQTT Broker (STOMP `/ws` bridge)
 - **Object Storage**: MinIO / S3-compatible local storage
 - **API Documentation**: OpenAPI 3 / Swagger UI (`springdoc-openapi`)
@@ -53,11 +52,35 @@ backend/yms-service/src/main/java/com/yms/yms/
 
 ### 1. Prerequisites
 
-Ensure local infrastructure services are running via Docker Compose (from the project root):
+Use Java 21, Maven, and Docker Compose. From the project root, copy the local
+environment template, then start the services:
 
 ```bash
+cp .env.example .env
 docker compose -f infra/docker-compose.yml up -d
 ```
+
+PowerShell equivalent: `Copy-Item .env.example .env`. Compose runs PostgreSQL,
+Kafka, EMQX MQTT, and MinIO; Redis is intentionally omitted because no backend
+module currently uses it. Refresh tokens are stored in memory and do not survive
+a backend restart.
+
+Compose reads `.env` automatically, but Spring Boot does not. In PowerShell,
+from the project root, load the variables before running Maven:
+
+```powershell
+Get-Content .env | Where-Object { $_ -match '^[A-Za-z_][A-Za-z0-9_]*=' } | ForEach-Object {
+  $name, $value = $_.Split('=', 2)
+  Set-Item -Path "Env:$name" -Value $value
+}
+Set-Location backend
+mvn -pl yms-service spring-boot:run
+```
+
+Set `YMS_BOOTSTRAP_ADMIN_PASSWORD` in `.env` before first startup if a local
+bootstrap admin account is needed. The example database credentials, MinIO
+credentials, and secrets are local placeholders only; never use them in
+staging or production.
 
 ### 2. Default Configuration & Credentials
 
@@ -65,18 +88,18 @@ docker compose -f infra/docker-compose.yml up -d
 |---|---|
 | **Database** | `jdbc:postgresql://localhost:5432/yms` |
 | **DB Username / Password** | `yms` / `yms` |
-| **Redis** | `localhost:6379` |
 | **Kafka** | `localhost:9092` |
 | **EMQX MQTT** | `localhost:1883` |
 | **MinIO** | `localhost:9000` (Console: `localhost:9001`) |
 | **JWT Secret** | `dev-only-change-me-please-use-at-least-32-characters` |
 
-#### Seeded Seed Admin Account
-- **Username**: `admin`
-- **Password**: `Admin@123`
-- **Role**: `ADMIN`
-
-> **Note**: Migration `V4__repair_admin_seed_password.sql` automatically repairs untouched bootstrap hashes. Always change the default admin password and JWT secret before deploying to staging/production.
+#### Bootstrap Admin Account
+- No default admin password is provisioned by application startup.
+- Set `YMS_BOOTSTRAP_ADMIN_PASSWORD` on the first secure deployment to create `admin`.
+- V20 removes only the legacy fixed-password account when it still has one of the known seed hashes.
+- The data in `V8` and `V10` is demo data; it must not be treated as production seed.
+  `V11` and `V19` also contain sample worker roster data.
+- `V16` is an operational backfill for Partner A and must be kept as migration logic.
 
 ---
 
@@ -89,11 +112,29 @@ docker compose -f infra/docker-compose.yml up -d
 | `TRACKING_ENABLED` | Enable MQTT/Kafka GPS listeners | `true` |
 | `MINIO_ENABLED` | Enable MinIO storage for signatures and files | `false` |
 | `MINIO_ENDPOINT` | MinIO server URL | `http://localhost:9000` |
-| `MINIO_ACCESS_KEY` | MinIO access key | `minioadmin` |
-| `MINIO_SECRET_KEY` | MinIO secret key | `minioadmin` |
-| `MINIO_BUCKET` | MinIO bucket name | `yms-storage` |
+| `MINIO_ACCESS_KEY` | MinIO access key | `yms-minio` (local only) |
+| `MINIO_SECRET_KEY` | MinIO secret key | `yms-minio-change-me` (local only) |
+| `MINIO_BUCKET` | MinIO bucket name | `yms-signatures` |
+| `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address | `localhost:9092` |
+| `MQTT_BROKER_URL` | MQTT broker address | `tcp://localhost:1883` |
 | `E_INVOICE_ENABLED` | Enable submission to external e-invoice provider | `false` |
+| `E_INVOICE_BASE_URL` | E-invoice provider endpoint | Empty |
+| `E_INVOICE_API_KEY` | E-invoice provider credential | Empty |
 | `INVOICE_STORAGE_PATH` | Storage directory path for generated invoice PDFs | `./storage/invoices` |
+
+Refresh tokens are stored as SHA-256 hashes in PostgreSQL, consumed atomically
+once, revoked on logout or password change, and periodically cleaned up after
+expiry. Redis caching and distributed locks are not implemented or required.
+`CORS_ALLOWED_ORIGINS` is a comma-separated exact-origin allowlist shared by
+HTTP and `/ws`. The `prod` profile requires explicit origins and at least
+32-byte `JWT_SECRET`, `QR_HMAC_SECRET`, and `MINIO_SECRET_KEY`; it fails startup
+when any value is missing or too short. The base configuration has separate,
+intentional local-only secrets.
+
+`POST /api/auth/change-password` requires an authenticated user, the current password, and a new
+password of at least 12 characters. A successful change revokes all refresh
+tokens for that user. Login attempts are limited to 10 per client address per
+minute in addition to the existing temporary account lock.
 
 ---
 
@@ -113,16 +154,18 @@ mvn -pl yms-service spring-boot:run
 
 ### Run Unit & Core Integration Tests
 ```bash
-mvn -pl yms-service -am test
+mvn -Pcoverage -pl yms-service -am verify
 ```
 
 ### Run PostgreSQL Docker Integration Tests
 The backend includes PostgreSQL integration tests using Testcontainers. These start an isolated PostgreSQL 16 container, execute all Flyway scripts (`V1` to `V6`), and verify database operations.
 
 ```bash
-mvn -pl yms-service -Dtest=PostgresDatabaseIntegrationTest test
+mvn -pl yms-service -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=PostgresDatabaseIntegrationTest test
 ```
 *(Requires Docker daemon to be running. Automatically skipped if Docker is unavailable).*
+
+Frontend lint and CI checks are documented in the root [README](../README.md).
 
 ---
 

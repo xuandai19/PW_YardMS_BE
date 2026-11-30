@@ -14,5 +14,5 @@ target/
 # Environment
 .env
 
-# YMS data
-yms-service/data/
+# Generated invoices and contract files
+/yms-service/data/

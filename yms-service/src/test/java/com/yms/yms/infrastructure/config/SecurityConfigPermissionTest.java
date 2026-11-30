@@ -1,12 +1,21 @@
 package com.yms.yms.infrastructure.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.StompWebSocketEndpointRegistration;
+import org.springframework.web.cors.CorsConfiguration;
 
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class SecurityConfigPermissionTest {
 
@@ -31,6 +40,32 @@ class SecurityConfigPermissionTest {
     @Test
     void unmappedRoutesAreDeniedByDefault() {
         assertFalse(SecurityConfig.hasRequiredPermission(Set.of("FINANCE_WRITE"), null));
+    }
+
+    @Test
+    void corsAllowsOnlyConfiguredOrigins() {
+        SecurityConfig config = new SecurityConfig(new CorsProperties(List.of("https://app.example.test")));
+        CorsConfiguration cors = config.corsConfigurationSource()
+                .getCorsConfiguration(new MockHttpServletRequest("GET", "/api/auth/login"));
+
+        assertEquals("https://app.example.test", cors.checkOrigin("https://app.example.test"));
+        assertFalse(cors.getAllowedOrigins().contains("https://attacker.example.test"));
+        assertNull(cors.checkOrigin("https://attacker.example.test"));
+    }
+
+    @Test
+    void websocketHandshakeUsesTheSameConfiguredOriginAllowlist() {
+        CorsProperties corsProperties = new CorsProperties(List.of("https://app.example.test"));
+        YardWebSocketConfig webSocketConfig = new YardWebSocketConfig(
+                corsProperties, mock(WebSocketJwtChannelInterceptor.class));
+        StompEndpointRegistry registry = mock(StompEndpointRegistry.class);
+        StompWebSocketEndpointRegistration endpoint = mock(StompWebSocketEndpointRegistration.class);
+        when(registry.addEndpoint("/ws")).thenReturn(endpoint);
+        when(endpoint.setAllowedOrigins("https://app.example.test")).thenReturn(endpoint);
+
+        webSocketConfig.registerStompEndpoints(registry);
+
+        verify(endpoint).setAllowedOrigins("https://app.example.test");
     }
 
     @Test

@@ -35,7 +35,7 @@ public class QrCodeService {
 
     public QrCodeService(PreNotificationRepository notificationRepository,
                          Clock clock,
-                         @Value("${yms.qr.hmac-secret:${yms.security.jwt-secret}}") String secret) {
+                         @Value("${yms.qr.hmac-secret}") String secret) {
         this.notificationRepository = notificationRepository;
         this.clock = clock;
         this.secret = secret.getBytes(StandardCharsets.UTF_8);

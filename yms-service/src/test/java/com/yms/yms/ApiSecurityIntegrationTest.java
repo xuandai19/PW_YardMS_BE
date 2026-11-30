@@ -8,6 +8,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -21,5 +22,15 @@ class ApiSecurityIntegrationTest {
     @Test
     void protectedEndpointRequiresAuth() throws Exception {
         mockMvc.perform(get("/api/users")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void changePasswordRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/auth/change-password")
+                        .contentType("application/json")
+                        .content("""
+                                {"currentPassword":"old-password","newPassword":"new-password-long"}
+                                """))
+                .andExpect(status().isForbidden());
     }
 }

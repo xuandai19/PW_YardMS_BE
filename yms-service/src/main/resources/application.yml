@@ -3,8 +3,8 @@ spring:
     name: yms-service
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/yms}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:123456a@}
+    username: ${DB_USERNAME:yms}
+    password: ${DB_PASSWORD:yms}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -12,12 +12,10 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP
   flyway:
     enabled: true
-    repair-on-migrate: true
-    # This database has V7 applied, but that legacy migration file is absent from this checkout.
-    # Ignore the missing applied record while keeping checksum validation for resolved migrations.
-    ignore-migration-patterns: "*:missing"
     locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
@@ -49,11 +47,13 @@ management:
         enabled: true
 
 yms:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   security:
     jwt-secret: ${JWT_SECRET:dev-only-change-me-please-use-at-least-32-characters}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:1800}
   qr:
-    hmac-secret: ${QR_HMAC_SECRET:${JWT_SECRET:dev-only-change-me-please-use-at-least-32-characters}}
+    hmac-secret: ${QR_HMAC_SECRET:local-dev-qr-hmac-secret-change-before-deploy}
   storage:
     local-path: ${STORAGE_PATH:./data/contracts}
     invoice-path: ${INVOICE_STORAGE_PATH:./data/invoices}

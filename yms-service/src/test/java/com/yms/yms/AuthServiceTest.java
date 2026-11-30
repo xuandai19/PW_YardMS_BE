@@ -13,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
 import java.util.Set;
@@ -29,12 +30,13 @@ class AuthServiceTest {
     @Mock JwtService jwtService;
     @Mock UserRepository userRepository;
     @Mock TokenRepository tokenRepository;
+    @Mock PasswordEncoder passwordEncoder;
 
     AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(authenticationManager, jwtService, userRepository, tokenRepository);
+        authService = new AuthService(authenticationManager, jwtService, userRepository, tokenRepository, passwordEncoder);
     }
 
     @Test
@@ -57,5 +59,24 @@ class AuthServiceTest {
         assertEquals("access-token", result.accessToken());
         assertNotNull(result.refreshToken());
         verify(tokenRepository).save(anyString(), eq(user.getId()), anyLong());
+    }
+
+    @Test
+    void changePasswordRequiresCurrentPasswordAndRevokesRefreshTokens() {
+        UUID userId = UUID.randomUUID();
+        User user = new User();
+        user.setId(userId);
+        user.setUsername("staff");
+        user.setPasswordHash("old-hash");
+        when(userRepository.findByUsername("staff")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("old-password", "old-hash")).thenReturn(true, false);
+        when(passwordEncoder.encode("new-password-long")).thenReturn("new-hash");
+
+        authService.changePassword("staff", "old-password", "new-password-long");
+
+        assertEquals("new-hash", user.getPasswordHash());
+        verify(tokenRepository).revokeAllForUser(userId);
+        assertThrows(RuntimeException.class,
+                () -> authService.changePassword("staff", "wrong-password", "another-password"));
     }
 }
